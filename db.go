@@ -1,6 +1,7 @@
 package bbolt
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -142,7 +143,7 @@ type DB struct {
 	batchMu sync.Mutex
 	batch   *batch
 
-	rwlock   sync.Mutex   // Allows only one writer at a time.
+	rwlock   writerLock   // Allows only one writer at a time; queued acquisitions can be canceled via context.
 	metalock sync.Mutex   // Protects meta page access.
 	mmaplock sync.RWMutex // Protects mmap access during remapping.
 	statlock sync.RWMutex // Protects stats access.
@@ -837,14 +838,38 @@ func (db *DB) beginTx() (*Tx, error) {
 }
 
 func (db *DB) beginRWTx() (*Tx, error) {
+	return db.beginRWTxContext(context.Background())
+}
+
+// beginRWTxContext starts a read-write transaction. While waiting for the
+// exclusive writer lock it honors ctx: if ctx is canceled or its deadline
+// expires before the lock is granted, the wait is withdrawn and the context
+// error is returned without creating a transaction.
+func (db *DB) beginRWTxContext(ctx context.Context) (*Tx, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	// If the database was opened with Options.ReadOnly, return an error.
 	if db.readOnly {
 		return nil, berrors.ErrDatabaseReadOnly
 	}
 
 	// Obtain writer lock. This is released by the transaction when it closes.
-	// This enforces only one writer transaction at a time.
-	db.rwlock.Lock()
+	// This enforces only one writer transaction at a time. The context lets a
+	// caller abandon a request that is still queued behind the current writer.
+	if err := db.rwlock.LockContext(ctx); err != nil {
+		return nil, err
+	}
+
+	// Guard against the narrow race in which cancellation wins after the
+	// lock grant was selected. We own the lock here but the caller no longer
+	// wants the transaction: release it and report the cancellation so that
+	// no transaction is ever created for a canceled request.
+	if err := ctx.Err(); err != nil {
+		db.rwlock.Unlock()
+		return nil, err
+	}
 
 	// Once we have the writer lock then we can lock the meta pages so that
 	// we can set up the transaction.
@@ -927,6 +952,85 @@ func (db *DB) Update(fn func(*Tx) error) error {
 	}
 
 	return t.Commit()
+}
+
+// UpdateContext executes a function within the context of a read-write managed
+// transaction, like Update, but the wait for the exclusive write lock can be
+// canceled through ctx.
+//
+// Cancellation only applies while the request is queued behind another write
+// transaction. If ctx is canceled or its deadline expires before the writer
+// lock is acquired, UpdateContext returns the context error (for example
+// context.DeadlineExceeded) promptly, the queued request is withdrawn, no
+// transaction is created, and fn is never invoked; the canceled request can
+// therefore never commit any changes later. Once the lock has been acquired
+// and fn is running, the transaction behaves exactly as in Update and is
+// committed if fn returns nil (or rolled back otherwise); callers that need
+// to interrupt long-running work inside fn should select on ctx themselves.
+//
+// Existing read-only transactions keep their own snapshot and the current
+// writer keeps its version; queue cancellation does not affect multi-version
+// concurrency control.
+//
+// Attempting to manually commit or rollback within the function will cause a
+// panic, as with Update.
+func (db *DB) UpdateContext(ctx context.Context, fn func(*Tx) error) error {
+	t, err := db.beginRWTxContext(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Make sure the transaction rolls back in the event of a panic.
+	defer func() {
+		if t.db != nil {
+			t.rollback()
+		}
+	}()
+
+	// Mark as a managed tx so that the inner function cannot manually commit.
+	t.managed = true
+
+	// If an error is returned from the function then rollback and return error.
+	err = fn(t)
+	t.managed = false
+	if err != nil {
+		_ = t.Rollback()
+		return err
+	}
+
+	return t.Commit()
+}
+
+// BeginContext starts a new transaction, like Begin, but when writable is
+// true the wait for the exclusive writer lock is cancellable through ctx.
+//
+// If ctx is canceled or its deadline expires while the request is queued
+// behind another write transaction, BeginContext returns the context error
+// without creating a Tx and the waiter is removed from the queue. On success
+// the returned transaction is owned by the caller and must be committed or
+// rolled back exactly as with Begin(true).
+//
+// For read-only transactions the context is checked before the snapshot
+// transaction is started; read-only transactions do not queue on the writer
+// lock and always observe the latest committed meta at begin time.
+func (db *DB) BeginContext(ctx context.Context, writable bool) (*Tx, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if writable {
+		return db.beginRWTxContext(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return db.beginTx()
+}
+
+// BeginTx is an alias for BeginContext: it starts a transaction and, when
+// writable is true, waits for the exclusive writer lock in a
+// context-cancellable way. See BeginContext for the cancellation semantics.
+func (db *DB) BeginTx(ctx context.Context, writable bool) (*Tx, error) {
+	return db.BeginContext(ctx, writable)
 }
 
 // View executes a function within the context of a managed read-only transaction.
