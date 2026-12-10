@@ -94,3 +94,24 @@ var (
 	// of its descendants.
 	ErrCyclicBucketMove = errors.New("the target bucket is the same as or a descendant of the bucket being moved")
 )
+
+// These errors can occur while running a resumable compaction (see CompactResume).
+var (
+	// ErrCompactSourceVersionChanged is returned by CompactResume when the
+	// source database has been modified since the resumable compaction was
+	// started. A resumable compaction can only continue from the exact source
+	// snapshot it started on, so the already copied data in the destination is
+	// left untouched.
+	ErrCompactSourceVersionChanged = errors.New("compaction cannot resume: source database version changed since the compaction started")
+
+	// ErrCompactDestinationNotEmpty is returned by CompactResume when the
+	// destination database already contains data but no resumable compaction
+	// progress. A fresh resumable compaction can only start on an empty
+	// destination.
+	ErrCompactDestinationNotEmpty = errors.New("compaction cannot start: destination database is not empty and contains no resumable compaction progress")
+
+	// ErrCompactReservedBucket is returned by CompactResume when the source
+	// database contains a top-level bucket whose name collides with the
+	// reserved bucket used to persist resumable compaction progress.
+	ErrCompactReservedBucket = errors.New("source database contains a bucket with the reserved name used for resumable compaction progress")
+)

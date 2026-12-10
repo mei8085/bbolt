@@ -14,5 +14,6 @@
   transaction instead (e.g. `db.View`), and don't run writable transactions at the
   same time.
 - [Refactor `Check` to ensure it traverses all pages in a single pass](https://github.com/etcd-io/bbolt/pull/1354)
+- Add resumable compaction via `CompactResume` and the `bbolt compact --resume` flag. An interrupted compaction can now continue from the same source snapshot: progress is persisted in the destination, committed segments are not rewritten, only the last unfinished transaction segment is replayed, and resume is rejected (with the data already copied preserved) when the source database version has changed.
 
 <hr>

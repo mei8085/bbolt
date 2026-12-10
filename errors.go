@@ -106,3 +106,27 @@ var (
 	// Deprecated: Use the error variables defined in the bbolt/errors package.
 	ErrIncompatibleValue = errors.ErrIncompatibleValue
 )
+
+// These errors can occur while running a resumable compaction (see CompactResume).
+var (
+	// ErrCompactSourceVersionChanged is returned by CompactResume when the
+	// source database has been modified since the resumable compaction was
+	// started.
+	//
+	// Deprecated: Use the error variables defined in the bbolt/errors package.
+	ErrCompactSourceVersionChanged = errors.ErrCompactSourceVersionChanged
+
+	// ErrCompactDestinationNotEmpty is returned by CompactResume when the
+	// destination database already contains data but no resumable compaction
+	// progress.
+	//
+	// Deprecated: Use the error variables defined in the bbolt/errors package.
+	ErrCompactDestinationNotEmpty = errors.ErrCompactDestinationNotEmpty
+
+	// ErrCompactReservedBucket is returned by CompactResume when the source
+	// database contains a top-level bucket whose name collides with the
+	// reserved bucket used to persist resumable compaction progress.
+	//
+	// Deprecated: Use the error variables defined in the bbolt/errors package.
+	ErrCompactReservedBucket = errors.ErrCompactReservedBucket
+)

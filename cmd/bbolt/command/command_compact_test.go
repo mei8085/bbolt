@@ -103,6 +103,50 @@ func TestCompactCommand_NoArgs(t *testing.T) {
 	require.ErrorContains(t, err, expErr.Error())
 }
 
+// TestCompactCommand_Resume runs a resumable compaction through the CLI and
+// verifies that the resulting destination is identical to the source and does
+// not retain the internal compaction progress bucket.
+func TestCompactCommand_Resume(t *testing.T) {
+	db := btesting.MustCreateDB(t)
+	require.NoError(t, db.Update(func(tx *bolt.Tx) error {
+		for i := 0; i < 3; i++ {
+			k := []byte(fmt.Sprintf("b%d", i))
+			b, err := tx.CreateBucketIfNotExists(k)
+			if err != nil {
+				return err
+			}
+			if err := b.SetSequence(uint64(i)); err != nil {
+				return err
+			}
+			if err := fillBucket(b, append(k, '.')); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	require.NoError(t, db.Close())
+	dbChk, err := chkdb(db.Path())
+	require.NoError(t, err)
+
+	dstPath := filepath.Join(t.TempDir(), "dst.db")
+	rootCmd := command.NewRootCommand()
+	rootCmd.SetArgs([]string{"compact", "--resume", "--tx-max-size", "4096", "-o", dstPath, db.Path()})
+	require.NoError(t, rootCmd.Execute())
+
+	dstdbChk, err := chkdb(dstPath)
+	require.NoError(t, err)
+	require.Equal(t, dbChk, dstdbChk, "the resumed compacted db differs from the source db")
+
+	// The internal progress bucket must be removed on completion.
+	dst, err := bolt.Open(dstPath, 0400, &bolt.Options{ReadOnly: true})
+	require.NoError(t, err)
+	require.NoError(t, dst.View(func(tx *bolt.Tx) error {
+		require.Nil(t, tx.Bucket([]byte("_bbolt_resumable_compact_progress")))
+		return nil
+	}))
+	require.NoError(t, dst.Close())
+}
+
 func TestCompactCommand_SourceAsDestination(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -15,6 +15,7 @@ type compactOptions struct {
 	dstPath   string
 	txMaxSize int64
 	dstNoSync bool
+	resume    bool
 }
 
 func newCompactCommand() *cobra.Command {
@@ -24,7 +25,12 @@ func newCompactCommand() *cobra.Command {
 		Short: "creates a compacted copy of the database from source path to the destination path, preserving the original.",
 		Long: `compact opens a database at source path and walks it recursively, copying keys
 as they are found from all buckets, to a newly created database at the destination path.
-The original database is left untouched.`,
+The original database is left untouched.
+
+With --resume, the compaction can be continued after an interruption: progress is
+persisted in the destination file and a repeated invocation resumes from the same
+source snapshot. If the source database has changed since the compaction started,
+the resume is rejected and the data already copied is preserved.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := o.Validate(args[0]); err != nil {
@@ -42,6 +48,7 @@ func (o *compactOptions) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVarP(&o.dstPath, "output", "o", "", "")
 	fs.Int64Var(&o.txMaxSize, "tx-max-size", 65536, "")
 	fs.BoolVar(&o.dstNoSync, "no-sync", false, "")
+	fs.BoolVar(&o.resume, "resume", false, "make the compaction resumable and resume from an interrupted run if the destination already contains compaction progress")
 	_ = cobra.MarkFlagRequired(fs, "output")
 }
 
@@ -80,7 +87,11 @@ func (o *compactOptions) Run(cmd *cobra.Command, srcPath string) (err error) {
 	defer dst.Close()
 
 	// run compaction.
-	if err := bolt.Compact(dst, src, o.txMaxSize); err != nil {
+	if o.resume {
+		if err := bolt.CompactResume(dst, src, o.txMaxSize); err != nil {
+			return err
+		}
+	} else if err := bolt.Compact(dst, src, o.txMaxSize); err != nil {
 		return err
 	}
 
