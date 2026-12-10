@@ -14,5 +14,14 @@
   transaction instead (e.g. `db.View`), and don't run writable transactions at the
   same time.
 - [Refactor `Check` to ensure it traverses all pages in a single pass](https://github.com/etcd-io/bbolt/pull/1354)
+- Add `DB.AnalyzeReadGenerations()`: a non-blocking, read-only report of how each active read
+  generation affects pending page reclamation. For every generation it reports the pages it pins
+  exclusively, the pages it pins together with other generations, and how many pages the next write
+  transaction reclaims once that generation ends. It never mutates freelist state and returns
+  `errors.ErrFreelistBusy` instead of blocking a committing writer.
+
+### CMD
+- Add the `bbolt generations` command, which prints the per-read-generation page reclamation report
+  of `DB.AnalyzeReadGenerations()`.
 
 <hr>

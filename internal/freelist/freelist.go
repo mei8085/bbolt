@@ -36,6 +36,11 @@ type Interface interface {
 	// PendingCount returns the number of pending pages.
 	PendingCount() int
 
+	// AnalyzeReclamation computes a read-only report describing how each
+	// active read-only transaction (read generation) affects the
+	// reclamation of pending pages. It does not mutate any freelist state.
+	AnalyzeReclamation() ReclamationReport
+
 	// AddReadonlyTXID adds a given read-only transaction id for pending page tracking.
 	AddReadonlyTXID(txid common.Txid)
 

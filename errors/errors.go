@@ -27,6 +27,12 @@ var (
 	// ErrTimeout is returned when a database cannot obtain an exclusive lock
 	// on the data file after the timeout passed to Open().
 	ErrTimeout = errors.New("timeout")
+
+	// ErrFreelistBusy is returned by a non-blocking freelist inspection when
+	// the locks protecting the freelist cannot be acquired immediately, for
+	// example because a write transaction is running. The call does not
+	// block; the caller can retry.
+	ErrFreelistBusy = errors.New("freelist is busy, retry later")
 )
 
 // These errors can occur when beginning or committing a Tx.

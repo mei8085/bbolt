@@ -28,6 +28,7 @@ func NewRootCommand() *cobra.Command {
 		newInfoCommand(),
 		newCompactCommand(),
 		newStatsCommand(),
+		newGenerationsCommand(),
 		newPagesCommand(),
 		newKeysCommand(),
 		newDumpCommand(),

@@ -54,6 +54,7 @@
       pages       print list of pages with their types
       page-item   print the key and value of a page item.
       stats       iterate over all pages and generate usage stats
+      generations show how each active read generation affects page reclamation
       surgery     perform surgery on bbolt database
   ```
 
@@ -212,6 +213,28 @@ Example:
       Total number on inlined buckets: 10 (100%)
       Bytes used for inlined buckets: 780 (0%)
   ```
+
+### generations
+
+When long-lived read transactions (read generations) are open, freed pages cannot be reclaimed until those transactions close. The aggregate pending-page count alone does not show which transaction is responsible. `generations` reports, for every active read generation:
+
+- the pages it pins exclusively (reclaimed as soon as that generation ends);
+- the pages it pins together with other generations (not released until the last of them ends);
+- the number of additional pages the next write transaction reclaims after that generation ends.
+
+The inspection is read-only, never changes page reclamation state and never blocks a committing writer.
+
+Usage:
+```
+$ bbolt generations -h
+show how each active read generation affects pending page reclamation
+
+Usage:
+  bbolt generations <bbolt-file> [flags]
+
+Flags:
+  -h, --help   help for generations
+```
 
 ### inspect
 
